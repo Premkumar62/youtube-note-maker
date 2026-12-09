@@ -1,4 +1,4 @@
-# Python Project Experiments
+# Python Based YouTube Note Maker
 
 A collection of standalone Python desktop and command-line experiments for generating study notes from YouTube videos and drawing basic electrical circuits.
 
