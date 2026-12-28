@@ -17,7 +17,6 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Callable, Optional
 
 import requests
-from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import (
     InvalidVideoId,
     IpBlocked,
@@ -25,6 +24,7 @@ from youtube_transcript_api._errors import (
     TranscriptsDisabled,
     VideoUnavailable,
 )
+from youtube_transcript_api._transcripts import Transcript, TranscriptListFetcher
 
 MODEL_NAME = "sshleifer/distilbart-cnn-12-6"
 DEFAULT_CHUNK_CHARS = 1200
@@ -131,14 +131,19 @@ def is_mostly_english(text: str, threshold: float = 0.70) -> bool:
     return (ascii_letters / len(letters)) >= threshold
 
 
-def _english_sort_key(transcript) -> tuple[int, int, int, str]:
-    """Prefer clean English tracks (avoiding test/mislabeled tracks), manual first."""
+def _english_sort_key(transcript) -> tuple[int, int, int, int, str]:
+    """Prefer clean/official English tracks over test/mislabeled ones, manual first."""
     code = transcript.language_code
     name_lower = transcript.language.lower()
     is_testing_label = 1 if ("test" in name_lower or "nptel-testing" in name_lower) else 0
     is_generated = 1 if transcript.is_generated else 0
-    priority = ENGLISH_PRIORITY.index(code) if code in ENGLISH_PRIORITY else len(ENGLISH_PRIORITY)
-    return (is_testing_label, is_generated, priority, code)
+    is_official = 0 if ("official" in name_lower or "verified" in name_lower) else 1
+    priority = (
+        ENGLISH_PRIORITY.index(code)
+        if code in ENGLISH_PRIORITY
+        else len(ENGLISH_PRIORITY)
+    )
+    return (is_testing_label, is_generated, is_official, priority, code)
 
 
 def _english_candidates(transcripts: list) -> list:
@@ -176,11 +181,40 @@ def select_transcript(transcripts: list, selected_label: str = DEFAULT_LANG_OPTI
     return english_tracks[0]
 
 
+def _extract_caption_name(caption: dict) -> str:
+    """Safely extract display name from a YouTube captionTrack entry."""
+    name_obj = caption.get("name", {})
+    runs = name_obj.get("runs")
+    if runs and isinstance(runs, list) and runs[0].get("text"):
+        return runs[0]["text"]
+    return name_obj.get("simpleText") or caption.get("languageCode", "Unknown")
+
+
 def list_transcripts(video_id: str) -> list:
-    """List available transcripts for a video with clear error messages."""
-    api = YouTubeTranscriptApi()
+    """List ALL available caption tracks for a video without losing duplicates.
+
+    ``youtube-transcript-api``'s ``TranscriptList.build()`` stores tracks in a
+    dict keyed by ``languageCode``, so when a video has multiple tracks sharing
+    ``en`` (e.g. ``English - NPTEL Official``, ``English - NPTEL Verified``,
+    ``English - NPTEL-Testing``), only the last one survives. Reading every
+    entry from ``captionTracks`` directly preserves all tracks.
+    """
+    session = requests.Session()
+    fetcher = TranscriptListFetcher(session, None)
     try:
-        return list(api.list(video_id))
+        captions_json = fetcher._fetch_captions_json(video_id)
+        return [
+            Transcript(
+                session,
+                video_id,
+                caption["baseUrl"].replace("&fmt=srv3", ""),
+                _extract_caption_name(caption),
+                caption["languageCode"],
+                caption.get("kind", "") == "asr",
+                [],
+            )
+            for caption in captions_json["captionTracks"]
+        ]
     except (IpBlocked, RequestBlocked) as exc:
         raise RuntimeError(
             "YouTube temporarily rate-limited or blocked this request (HTTP 429).\n\n"
@@ -231,7 +265,9 @@ def fetch_transcript(
         try:
             fetched = chosen.fetch()
             text = " ".join(
-                entry.text.strip() for entry in fetched if entry.text.strip()
+                re.sub(r"\s+", " ", entry.text).strip()
+                for entry in fetched
+                if entry.text.strip()
             )
         except (IpBlocked, RequestBlocked) as exc:
             raise RuntimeError(
