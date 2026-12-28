@@ -28,7 +28,6 @@ from youtube_transcript_api._transcripts import Transcript, TranscriptListFetche
 
 MODEL_NAME = "sshleifer/distilbart-cnn-12-6"
 DEFAULT_CHUNK_CHARS = 1200
-OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 ENGLISH_PRIORITY = ("en", "en-IN", "en-US", "en-GB")
 DEFAULT_LANG_OPTION = "English (default)"
 
@@ -414,24 +413,6 @@ def generate_notes(
     return format_notes_as_bullets(summaries)
 
 
-def save_outputs(video_title: str, notes: str, transcript: str) -> tuple[Path, Path]:
-    """Save notes and transcript to UTF-8 text files inside OUTPUT_DIR."""
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    stem = sanitize_filename(video_title)
-    notes_path = OUTPUT_DIR / f"{stem}_notes.txt"
-    transcript_path = OUTPUT_DIR / f"{stem}_transcript.txt"
-
-    notes_path.write_text(
-        f"Title: {video_title}\n\n{notes}\n",
-        encoding="utf-8",
-    )
-    transcript_path.write_text(
-        f"Title: {video_title}\n\n{transcript}\n",
-        encoding="utf-8",
-    )
-    return notes_path, transcript_path
-
-
 # ---------------------------------------------------------------------------
 # Desktop GUI
 # ---------------------------------------------------------------------------
@@ -449,7 +430,6 @@ class YouTubeNoteMakerApp:
 
         self._busy = False
         self._last_title = ""
-        self._last_notes_path: Optional[Path] = None
         self._languages_video_id: Optional[str] = None
         self.action_buttons: list[tk.Button] = []
 
@@ -881,17 +861,12 @@ class YouTubeNoteMakerApp:
                     preset=preset,
                     progress_callback=self._update_progress,
                 )
-                notes_path, _ = save_outputs(title, notes, transcript)
 
                 def on_done() -> None:
-                    self._last_notes_path = notes_path
                     self.notes_text.delete(1.0, tk.END)
                     self.notes_text.insert(tk.END, f"Title: {title}\n\n{notes}")
                     self._set_busy(
-                        False, f"Done ({chosen_label})! Saved to {notes_path.name}"
-                    )
-                    messagebox.showinfo(
-                        "Success", f"Notes and transcript saved to:\n{OUTPUT_DIR}"
+                        False, f"Done ({chosen_label})! Click 'Save Notes As...' to save."
                     )
 
                 self.root.after(0, on_done)
@@ -925,18 +900,13 @@ class YouTubeNoteMakerApp:
                     preset=preset,
                     progress_callback=self._update_progress,
                 )
-                notes_path, _ = save_outputs(title, notes, transcript)
 
                 def on_done() -> None:
                     self._last_title = title
-                    self._last_notes_path = notes_path
                     self.title_label.config(text=title)
                     self.notes_text.delete(1.0, tk.END)
                     self.notes_text.insert(tk.END, f"Title: {title}\n\n{notes}")
-                    self._set_busy(False, f"Done! Saved to {notes_path.name}")
-                    messagebox.showinfo(
-                        "Success", f"Notes and transcript saved to:\n{OUTPUT_DIR}"
-                    )
+                    self._set_busy(False, "Done! Click 'Save Notes As...' to save.")
 
                 self.root.after(0, on_done)
             except Exception as exc:

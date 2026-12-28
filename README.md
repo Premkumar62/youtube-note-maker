@@ -11,7 +11,7 @@ A Python desktop app that fetches a YouTube video's title and transcript, splits
 - **Explicit transcript language selection** — reads every caption track directly (avoiding `youtube-transcript-api`'s duplicate `languageCode` overwrite bug when videos have multiple `en` tracks like NPTEL Official / Verified / Testing), prefers clean/official English, verifies text isn't mislabeled non-English, and lets you choose any track from the **Fetch Languages** dropdown.
 - **Automatic title lookup** — uses YouTube's public oEmbed endpoint with no API key required (optional `YOUTUBE_DATA_API_KEY` support for Data API v3).
 - **Resilient error handling & fallback** — clear messages for HTTP 429 rate limits, disabled captions, or missing transcripts (listing available languages), plus **Load .txt** and paste-to-summarize fallback.
-- **Easy export** — saves UTF-8 notes and transcripts automatically to `output/`, plus **Copy Notes** and **Save Notes As…** buttons.
+- **Easy export** — saves only when you click **Save Notes As…** (`.txt` or `.md`, UTF-8), plus a **Copy Notes** button.
 - **Privacy & security** — no hardcoded API keys; summarization runs locally after the first model download.
 
 ## Project Structure
@@ -54,7 +54,7 @@ split_into_chunks() (sentence / word boundary safe)
 summarize_chunk()   (lazy-loaded DistilBART CNN 12-6 on worker thread)
        │
        ▼
-format_notes_as_bullets() ──► GUI display + output/<title>_notes.txt
+format_notes_as_bullets() ──► GUI display (export via Save Notes As… / Copy Notes)
 ```
 
 ## Setup & Usage
