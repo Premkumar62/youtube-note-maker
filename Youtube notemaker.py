@@ -118,13 +118,38 @@ def format_transcript_label(transcript) -> str:
     return f"{lang_name} ({transcript.language_code}) [{kind}]"
 
 
-def _english_sort_key(transcript) -> tuple[int, int, str]:
-    """Sort manual English ahead of auto-generated English in preferred order."""
+def is_mostly_english(text: str, threshold: float = 0.70) -> bool:
+    """Return True if alphabetic characters are predominantly ASCII Latin letters.
+
+    Helps detect mislabeled YouTube caption tracks (e.g. Bengali text tagged as
+    ``en``) before feeding them to an English-only summarization model.
+    """
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return False
+    ascii_letters = sum(1 for ch in letters if "a" <= ch.lower() <= "z")
+    return (ascii_letters / len(letters)) >= threshold
+
+
+def _english_sort_key(transcript) -> tuple[int, int, int, str]:
+    """Prefer clean English tracks (avoiding test/mislabeled tracks), manual first."""
     code = transcript.language_code
+    name_lower = transcript.language.lower()
+    is_testing_label = 1 if ("test" in name_lower or "nptel-testing" in name_lower) else 0
     is_generated = 1 if transcript.is_generated else 0
-    if code in ENGLISH_PRIORITY:
-        return (is_generated, ENGLISH_PRIORITY.index(code), code)
-    return (is_generated, len(ENGLISH_PRIORITY), code)
+    priority = ENGLISH_PRIORITY.index(code) if code in ENGLISH_PRIORITY else len(ENGLISH_PRIORITY)
+    return (is_testing_label, is_generated, priority, code)
+
+
+def _english_candidates(transcripts: list) -> list:
+    """Return all English-labeled tracks ordered by preference."""
+    english_tracks = [
+        tr
+        for tr in transcripts
+        if tr.language_code == "en" or tr.language_code.startswith("en-")
+    ]
+    english_tracks.sort(key=_english_sort_key)
+    return english_tracks
 
 
 def select_transcript(transcripts: list, selected_label: str = DEFAULT_LANG_OPTION):
@@ -139,20 +164,15 @@ def select_transcript(transcripts: list, selected_label: str = DEFAULT_LANG_OPTI
             f"Available options: {available}"
         )
 
-    english_tracks = [
-        tr
-        for tr in transcripts
-        if tr.language_code == "en" or tr.language_code.startswith("en-")
-    ]
+    english_tracks = _english_candidates(transcripts)
     if not english_tracks:
         available = ", ".join(format_transcript_label(t) for t in transcripts) or "none"
         raise RuntimeError(
             "No English transcript was found for this video.\n\n"
             f"Available options: {available}\n\n"
-            "Click 'Languages' to choose a transcript from the dropdown."
+            "Click 'Fetch Languages' to choose a transcript from the dropdown."
         )
 
-    english_tracks.sort(key=_english_sort_key)
     return english_tracks[0]
 
 
@@ -182,26 +202,56 @@ def fetch_transcript(
 ) -> tuple[str, str, list[str]]:
     """Fetch a single video transcript using a single list() API call.
 
+    When using ``DEFAULT_LANG_OPTION``, checks English-labeled candidates in
+    preference order and skips tracks whose text is not actually English
+    (e.g. mislabeled uploader test captions).
+
     Returns ``(transcript_text, chosen_label, available_labels)``.
     Raises ``RuntimeError`` with a clear user-facing message on failure.
     """
     transcripts = list_transcripts(video_id)
     available_labels = [format_transcript_label(t) for t in transcripts]
-    chosen = select_transcript(transcripts, selected_label)
-    chosen_label = format_transcript_label(chosen)
 
-    try:
-        fetched = chosen.fetch()
-        text = " ".join(entry.text.strip() for entry in fetched if entry.text.strip())
-        return text, chosen_label, available_labels
-    except (IpBlocked, RequestBlocked) as exc:
-        raise RuntimeError(
-            "YouTube temporarily rate-limited or blocked this request (HTTP 429).\n\n"
-            "Wait a few minutes (or disconnect a VPN / try another network), or load "
-            "a transcript manually using 'Load .txt' and 'Summarize Transcript'."
-        ) from exc
-    except Exception as exc:
-        raise RuntimeError(f"Error fetching '{chosen_label}' transcript: {exc}") from exc
+    if selected_label and selected_label != DEFAULT_LANG_OPTION:
+        candidates = [select_transcript(transcripts, selected_label)]
+    else:
+        candidates = _english_candidates(transcripts)
+        if not candidates:
+            available = ", ".join(available_labels) or "none"
+            raise RuntimeError(
+                "No English transcript was found for this video.\n\n"
+                f"Available options: {available}\n\n"
+                "Click 'Fetch Languages' to choose a transcript from the dropdown."
+            )
+
+    last_text = ""
+    last_label = ""
+    for chosen in candidates:
+        chosen_label = format_transcript_label(chosen)
+        try:
+            fetched = chosen.fetch()
+            text = " ".join(
+                entry.text.strip() for entry in fetched if entry.text.strip()
+            )
+        except (IpBlocked, RequestBlocked) as exc:
+            raise RuntimeError(
+                "YouTube temporarily rate-limited or blocked this request (HTTP 429).\n\n"
+                "Wait a few minutes (or disconnect a VPN / try another network), or load "
+                "a transcript manually using 'Load .txt' and 'Summarize Transcript'."
+            ) from exc
+        except Exception as exc:
+            raise RuntimeError(
+                f"Error fetching '{chosen_label}' transcript: {exc}"
+            ) from exc
+
+        last_text, last_label = text, chosen_label
+        if (
+            selected_label != DEFAULT_LANG_OPTION
+            or is_mostly_english(text)
+        ):
+            return text, chosen_label, available_labels
+
+    return last_text, last_label, available_labels
 
 
 def split_into_chunks(text: str, max_chars: int = DEFAULT_CHUNK_CHARS) -> list[str]:
@@ -270,6 +320,7 @@ def summarize_chunk(text: str, preset: str = "Balanced") -> str:
         max_length=target_max,
         min_length=target_min,
         do_sample=False,
+        truncation=True,
     )
     return result[0]["summary_text"].strip()
 
@@ -293,7 +344,18 @@ def generate_notes(
     preset: str = "Balanced",
     progress_callback: Optional[Callable[[int, int, str], None]] = None,
 ) -> str:
-    """Chunk and summarize a full transcript into bullet-point notes."""
+    """Chunk and summarize a full English transcript into bullet-point notes."""
+    if not is_mostly_english(transcript):
+        raise RuntimeError(
+            "This transcript appears to be mostly non-English text "
+            "(some YouTube videos have mislabeled 'en' caption tracks).\n\n"
+            f"The local summarizer ({MODEL_NAME}) only supports English, so it was "
+            "stopped to avoid garbled notes or token-limit errors.\n\n"
+            "The full transcript is still available in the Transcript box below — "
+            "choose an English transcript from the dropdown or paste an English "
+            "transcript to summarize."
+        )
+
     chunks = split_into_chunks(transcript)
     if not chunks:
         return ""
@@ -345,8 +407,8 @@ class YouTubeNoteMakerApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("YouTube Note Maker")
-        self.root.geometry("820x720")
-        self.root.minsize(680, 560)
+        self.root.geometry("920x740")
+        self.root.minsize(820, 580)
         self.root.configure(bg=BG_MAIN)
 
         self._busy = False
@@ -487,7 +549,7 @@ class YouTubeNoteMakerApp:
             activebackground="#5A5E66",
             activeforeground=FG_TEXT,
             relief=tk.FLAT,
-            padx=10,
+            padx=8,
             pady=5,
             font=("Segoe UI", 9),
             cursor="hand2",
@@ -502,7 +564,7 @@ class YouTubeNoteMakerApp:
             activebackground="#5A5E66",
             activeforeground=FG_TEXT,
             relief=tk.FLAT,
-            padx=10,
+            padx=8,
             pady=5,
             font=("Segoe UI", 9),
             cursor="hand2",
@@ -517,7 +579,7 @@ class YouTubeNoteMakerApp:
             activebackground="#5A5E66",
             activeforeground=FG_TEXT,
             relief=tk.FLAT,
-            padx=10,
+            padx=8,
             pady=5,
             font=("Segoe UI", 9),
             cursor="hand2",
@@ -588,7 +650,7 @@ class YouTubeNoteMakerApp:
             activeforeground=FG_TEXT,
             disabledforeground="#888888",
             relief=tk.FLAT,
-            padx=12,
+            padx=10,
             pady=5,
             font=("Segoe UI", 9, "bold"),
             cursor="hand2",
