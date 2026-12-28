@@ -8,6 +8,7 @@ A Python desktop app that fetches a YouTube video's title and transcript, splits
 - **Responsive UI** — runs transcript fetching and ML inference on a background thread with live status updates and a progress bar so the window never freezes.
 - **Smart chunking** — splits transcripts on sentence/word boundaries instead of slicing words mid-character.
 - **Adjustable summary length** — choose **Concise**, **Balanced**, or **Detailed**.
+- **Explicit transcript language selection** — defaults strictly to English (manual `en` / `en-IN` / `en-US` / `en-GB` before auto-generated English), never silently switching to another language, and includes a **Fetch Languages** dropdown to inspect and choose any available track (`Manual` vs `Auto`).
 - **Automatic title lookup** — uses YouTube's public oEmbed endpoint with no API key required (optional `YOUTUBE_DATA_API_KEY` support for Data API v3).
 - **Resilient error handling & fallback** — clear messages for HTTP 429 rate limits, disabled captions, or missing transcripts (listing available languages), plus **Load .txt** and paste-to-summarize fallback.
 - **Easy export** — saves UTF-8 notes and transcripts automatically to `output/`, plus **Copy Notes** and **Save Notes As…** buttons.

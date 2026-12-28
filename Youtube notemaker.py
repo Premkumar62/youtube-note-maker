@@ -21,7 +21,6 @@ from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import (
     InvalidVideoId,
     IpBlocked,
-    NoTranscriptFound,
     RequestBlocked,
     TranscriptsDisabled,
     VideoUnavailable,
@@ -30,6 +29,8 @@ from youtube_transcript_api._errors import (
 MODEL_NAME = "sshleifer/distilbart-cnn-12-6"
 DEFAULT_CHUNK_CHARS = 1200
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
+ENGLISH_PRIORITY = ("en", "en-IN", "en-US", "en-GB")
+DEFAULT_LANG_OPTION = "English (default)"
 
 # Summary preset -> (ratio of input words, min tokens, max tokens)
 SUMMARY_PRESETS: dict[str, tuple[float, int, int]] = {
@@ -108,15 +109,58 @@ def fetch_video_title(video_id: str) -> str:
         return video_id
 
 
-def fetch_transcript(video_id: str) -> str:
-    """Fetch the transcript text for a YouTube video.
+def format_transcript_label(transcript) -> str:
+    """Return a concise, unique label for a transcript track."""
+    lang_name = re.sub(
+        r"\s*\(auto-generated\)\s*$", "", transcript.language, flags=re.IGNORECASE
+    ).strip()
+    kind = "Auto" if transcript.is_generated else "Manual"
+    return f"{lang_name} ({transcript.language_code}) [{kind}]"
 
-    Raises a RuntimeError with a clear user-facing message on known failures.
-    """
+
+def _english_sort_key(transcript) -> tuple[int, int, str]:
+    """Sort manual English ahead of auto-generated English in preferred order."""
+    code = transcript.language_code
+    is_generated = 1 if transcript.is_generated else 0
+    if code in ENGLISH_PRIORITY:
+        return (is_generated, ENGLISH_PRIORITY.index(code), code)
+    return (is_generated, len(ENGLISH_PRIORITY), code)
+
+
+def select_transcript(transcripts: list, selected_label: str = DEFAULT_LANG_OPTION):
+    """Pick the exact user-selected track, or the best strictly-English track."""
+    if selected_label and selected_label != DEFAULT_LANG_OPTION:
+        for tr in transcripts:
+            if format_transcript_label(tr) == selected_label:
+                return tr
+        available = ", ".join(format_transcript_label(t) for t in transcripts) or "none"
+        raise RuntimeError(
+            f"Selected transcript '{selected_label}' is not available for this video.\n\n"
+            f"Available options: {available}"
+        )
+
+    english_tracks = [
+        tr
+        for tr in transcripts
+        if tr.language_code == "en" or tr.language_code.startswith("en-")
+    ]
+    if not english_tracks:
+        available = ", ".join(format_transcript_label(t) for t in transcripts) or "none"
+        raise RuntimeError(
+            "No English transcript was found for this video.\n\n"
+            f"Available options: {available}\n\n"
+            "Click 'Languages' to choose a transcript from the dropdown."
+        )
+
+    english_tracks.sort(key=_english_sort_key)
+    return english_tracks[0]
+
+
+def list_transcripts(video_id: str) -> list:
+    """List available transcripts for a video with clear error messages."""
     api = YouTubeTranscriptApi()
     try:
-        fetched = api.fetch(video_id, languages=["en", "en-US", "en-GB"])
-        return " ".join(entry.text.strip() for entry in fetched if entry.text.strip())
+        return list(api.list(video_id))
     except (IpBlocked, RequestBlocked) as exc:
         raise RuntimeError(
             "YouTube temporarily rate-limited or blocked this request (HTTP 429).\n\n"
@@ -125,21 +169,39 @@ def fetch_transcript(video_id: str) -> str:
         ) from exc
     except TranscriptsDisabled as exc:
         raise RuntimeError("Transcripts/captions are disabled for this video.") from exc
-    except NoTranscriptFound as exc:
-        try:
-            available = ", ".join(
-                sorted({t.language_code for t in api.list(video_id)})
-            )
-        except Exception:
-            available = ""
-        hint = f" Available languages: {available}." if available else ""
-        raise RuntimeError(f"No English transcript was found for this video.{hint}") from exc
     except (VideoUnavailable, InvalidVideoId) as exc:
         raise RuntimeError(
             "The video is unavailable or the video URL/ID is invalid."
         ) from exc
     except Exception as exc:
-        raise RuntimeError(f"Error fetching transcript: {exc}") from exc
+        raise RuntimeError(f"Error listing transcripts: {exc}") from exc
+
+
+def fetch_transcript(
+    video_id: str, selected_label: str = DEFAULT_LANG_OPTION
+) -> tuple[str, str, list[str]]:
+    """Fetch a single video transcript using a single list() API call.
+
+    Returns ``(transcript_text, chosen_label, available_labels)``.
+    Raises ``RuntimeError`` with a clear user-facing message on failure.
+    """
+    transcripts = list_transcripts(video_id)
+    available_labels = [format_transcript_label(t) for t in transcripts]
+    chosen = select_transcript(transcripts, selected_label)
+    chosen_label = format_transcript_label(chosen)
+
+    try:
+        fetched = chosen.fetch()
+        text = " ".join(entry.text.strip() for entry in fetched if entry.text.strip())
+        return text, chosen_label, available_labels
+    except (IpBlocked, RequestBlocked) as exc:
+        raise RuntimeError(
+            "YouTube temporarily rate-limited or blocked this request (HTTP 429).\n\n"
+            "Wait a few minutes (or disconnect a VPN / try another network), or load "
+            "a transcript manually using 'Load .txt' and 'Summarize Transcript'."
+        ) from exc
+    except Exception as exc:
+        raise RuntimeError(f"Error fetching '{chosen_label}' transcript: {exc}") from exc
 
 
 def split_into_chunks(text: str, max_chars: int = DEFAULT_CHUNK_CHARS) -> list[str]:
@@ -290,6 +352,7 @@ class YouTubeNoteMakerApp:
         self._busy = False
         self._last_title = ""
         self._last_notes_path: Optional[Path] = None
+        self._languages_video_id: Optional[str] = None
         self.action_buttons: list[tk.Button] = []
 
         self._build_ui()
@@ -354,6 +417,40 @@ class YouTubeNoteMakerApp:
             width=10,
         )
         self.preset_menu.grid(row=0, column=3, sticky="e")
+
+        tk.Label(
+            input_card,
+            text="Transcript Language:",
+            font=("Segoe UI", 9, "bold"),
+            bg=BG_PANEL,
+            fg=FG_TEXT,
+        ).grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(8, 0))
+
+        self.lang_var = tk.StringVar(value=DEFAULT_LANG_OPTION)
+        self.lang_menu = ttk.Combobox(
+            input_card,
+            textvariable=self.lang_var,
+            values=[DEFAULT_LANG_OPTION],
+            state="readonly",
+        )
+        self.lang_menu.grid(row=1, column=1, sticky="ew", padx=(0, 12), pady=(8, 0))
+
+        self.btn_languages = tk.Button(
+            input_card,
+            text="Fetch Languages",
+            command=self.on_fetch_languages,
+            bg=ACCENT_GRAY,
+            fg=FG_TEXT,
+            activebackground="#5A5E66",
+            activeforeground=FG_TEXT,
+            disabledforeground="#888888",
+            relief=tk.FLAT,
+            padx=10,
+            pady=3,
+            font=("Segoe UI", 9),
+            cursor="hand2",
+        )
+        self.btn_languages.grid(row=1, column=2, columnspan=2, sticky="ew", pady=(8, 0))
         input_card.columnconfigure(1, weight=1)
 
         # Action buttons
@@ -377,6 +474,7 @@ class YouTubeNoteMakerApp:
             self.btn_view,
             self.btn_load,
             self.btn_summarize,
+            self.btn_languages,
         ]
 
         # Utility buttons on the right
@@ -546,7 +644,61 @@ class YouTubeNoteMakerApp:
     def _run_in_background(self, target: Callable[[], None]) -> None:
         threading.Thread(target=target, daemon=True).start()
 
+    def _effective_language(self, video_id: str) -> str:
+        """Reset to default English preference when switching to a different video."""
+        if self._languages_video_id != video_id:
+            return DEFAULT_LANG_OPTION
+        return self.lang_var.get() or DEFAULT_LANG_OPTION
+
+    def _set_language_options(
+        self, video_id: str, available_labels: list[str], selected: Optional[str] = None
+    ) -> None:
+        self._languages_video_id = video_id
+        options = [DEFAULT_LANG_OPTION, *available_labels]
+        self.lang_menu.config(values=options)
+        if selected and selected in options:
+            self.lang_var.set(selected)
+        elif self.lang_var.get() not in options:
+            self.lang_var.set(DEFAULT_LANG_OPTION)
+
     # -- Actions ------------------------------------------------------------
+
+    def on_fetch_languages(self) -> None:
+        if self._busy:
+            return
+        video_id = extract_video_id(self.url_entry.get())
+        if not video_id:
+            messagebox.showwarning(
+                "Input Error", "Please enter a valid YouTube URL or 11-character video ID."
+            )
+            return
+
+        self._set_busy(True, "Fetching available transcript languages...")
+        self.progress.config(mode="indeterminate")
+        self.progress.start(12)
+
+        def worker() -> None:
+            try:
+                transcripts = list_transcripts(video_id)
+                labels = [format_transcript_label(t) for t in transcripts]
+                try:
+                    preferred = format_transcript_label(select_transcript(transcripts))
+                except RuntimeError:
+                    preferred = labels[0] if labels else DEFAULT_LANG_OPTION
+
+                def on_done() -> None:
+                    self._set_language_options(video_id, labels, selected=preferred)
+                    self._set_busy(
+                        False,
+                        f"Found {len(labels)} transcript track(s). Selected: {preferred}",
+                    )
+
+                self.root.after(0, on_done)
+            except Exception as exc:
+                msg = str(exc)
+                self.root.after(0, lambda: self._handle_error("Language Error", msg))
+
+        self._run_in_background(worker)
 
     def on_view_transcript(self) -> None:
         if self._busy:
@@ -558,6 +710,7 @@ class YouTubeNoteMakerApp:
             )
             return
 
+        selected_lang = self._effective_language(video_id)
         self._set_busy(True, "Fetching transcript...")
         self.progress.config(mode="indeterminate")
         self.progress.start(12)
@@ -565,15 +718,22 @@ class YouTubeNoteMakerApp:
         def worker() -> None:
             try:
                 title = fetch_video_title(video_id)
-                transcript = fetch_transcript(video_id)
+                transcript, chosen_label, available_labels = fetch_transcript(
+                    video_id, selected_lang
+                )
                 words = len(transcript.split())
 
                 def on_done() -> None:
                     self._last_title = title
                     self.title_label.config(text=title)
+                    self._set_language_options(
+                        video_id, available_labels, selected=chosen_label
+                    )
                     self.transcript_text.delete(1.0, tk.END)
                     self.transcript_text.insert(tk.END, transcript)
-                    self._set_busy(False, f"Transcript loaded ({words:,} words).")
+                    self._set_busy(
+                        False, f"Transcript loaded: {chosen_label} ({words:,} words)."
+                    )
 
                 self.root.after(0, on_done)
             except Exception as exc:
@@ -593,6 +753,7 @@ class YouTubeNoteMakerApp:
             return
 
         preset = self.preset_var.get()
+        selected_lang = self._effective_language(video_id)
         self._set_busy(True, "Fetching video title and transcript...")
         self.progress.config(mode="indeterminate")
         self.progress.start(12)
@@ -600,11 +761,16 @@ class YouTubeNoteMakerApp:
         def worker() -> None:
             try:
                 title = fetch_video_title(video_id)
-                transcript = fetch_transcript(video_id)
+                transcript, chosen_label, available_labels = fetch_transcript(
+                    video_id, selected_lang
+                )
 
                 def show_transcript() -> None:
                     self._last_title = title
                     self.title_label.config(text=title)
+                    self._set_language_options(
+                        video_id, available_labels, selected=chosen_label
+                    )
                     self.transcript_text.delete(1.0, tk.END)
                     self.transcript_text.insert(tk.END, transcript)
                     self.progress.stop()
@@ -623,7 +789,9 @@ class YouTubeNoteMakerApp:
                     self._last_notes_path = notes_path
                     self.notes_text.delete(1.0, tk.END)
                     self.notes_text.insert(tk.END, f"Title: {title}\n\n{notes}")
-                    self._set_busy(False, f"Done! Saved to {notes_path.name}")
+                    self._set_busy(
+                        False, f"Done ({chosen_label})! Saved to {notes_path.name}"
+                    )
                     messagebox.showinfo(
                         "Success", f"Notes and transcript saved to:\n{OUTPUT_DIR}"
                     )
@@ -738,6 +906,9 @@ class YouTubeNoteMakerApp:
         self.transcript_text.delete(1.0, tk.END)
         self.title_label.config(text="")
         self._last_title = ""
+        self._languages_video_id = None
+        self.lang_menu.config(values=[DEFAULT_LANG_OPTION])
+        self.lang_var.set(DEFAULT_LANG_OPTION)
         self.progress.config(value=0)
         self.status_var.set("Ready.")
 
