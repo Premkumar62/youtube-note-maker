@@ -1,0 +1,18 @@
+# Python environments & cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# IDE files
+.idea/
+.vscode/
+
+# Generated runtime output
+output/
+/notes.txt
+/transcript.txt
+
+# Environment variables / secrets
+.env

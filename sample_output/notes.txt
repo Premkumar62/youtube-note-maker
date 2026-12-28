@@ -1,0 +1,46 @@
+Title: Introduction
+
+An introduction to turbo machines is a series of lectures on turbo machines
+All of you have undergone a first level course in thermodynamics or both the first and the second level of thermodynamics and would be familiar with the concepts and ideas associated with these courses
+The objective of this series of lectures is to actually look inside the device and understand the design and workings of the device in other words how does this device accomplish the change in the thermodynamic state that that it accomplishes using the given input power or how does it generate the power
+A question like this falls within the purview of a full course on on turbo machines so the outline of the lecture is like this we start with an introduction and classification of turbo machines then we look at hydro turbo machines where we see both the pumps and turbines
+Positive displacement machines are quite extensively used in mechanical engineering applications so it would be good to know how these devices work
+by means of rotor dynamics what exactly do we mean by rotor dynamics? " appropriately shaped blades are mounted on a hubbard disc usually called the rotor" The shape of the blade is such that as the fluid flows into the device and is forced to flow through the passage between the blades is its enthalpy changes depending on whether the machine is power producing a power absorber or a power producing machine
+In case the watering fluid in the turbo machine is compressible such as air or steam or refrigerant any change in enthalpy uh can be due to a change in internal energy of the working substance as well as change in pressure
+In the case of an incompressible working suction such as water any liquid which is incompressable such as
+water for which density is constant any liquid
+The specific internal energy of liquids depend only on and depends only on temperature
+In the case of turbo machines that handle liquids there is very little change in the temperature of the fluid as it goes through the machine
+The flow of a turbo machine is practically isothermal which means there is no change in internal energy
+If the machine handles a compressible fluid such as air stream or refrigerant then it is referred to as a thermal turbo machine because there is a change both in pressure and temperature of the fluid
+Hydro turbo machines are also classified based on whether they are power producing namely turbines or power absorbing
+The centrifugal pump is an application of a turbo machine which handles any liquid including water
+As the shaft rotates in this direction the water is drawn in through this part of the pump
+The water is forced to turn direction and flow in a radial direction through the blade passage
+e casing increases to accommodate the increasing amount of fluid in order to maintain almost a constant velocity in the casing for the fluid to be sent out you may also notice that in this case that the direction of rotation of impeller is clockwise whereas the blades actually curve in this direction which is in the opposite direction
+trifugal pump air in this case enters axially and then flows out radially and exits through the volute casing
+The cross-section area of the volume casing increases in the direction of the rotation for a pump or a compressor
+The work that the turbine produces is used entirely to drive the compressor and compress the incoming air
+rotation of this impeller is in the anti-clockwise direction when viewed from this side same direction
+Gas turbine is land based and used for generation of power
+The flow through the blades is actually in the radial direction of the blades
+In contrast to this machine the flow is in the axial direction or along the direction the shaft
+blades are usually mounted on a disc which in turn is motor on the top and as the air which is the working substance here flows through this plate it is progressively compressed
+As the fluid expands it requires more and more volume or cross-sectional area to go through and consequently the size of the blade also keeps increasing
+This is also a gas turbine but unlike the previous one this one is actually used in aircraft engines for propulsion purposes
+The turbine produces power not only to run the compressor it also produces produces power to run a generator which in turn is used to generate electricity
+Each set of blades is driven on its own shaft by the corresponding termite which means that the shafts in this in this engine are actually hollow
+The outermost shaft is actually the high pressure turbine compressor shaft the in the n
+ee one ring of turbine blades here which is the high
+pressure turbine
+This video is an overview on the ga nx engine which is a turbofan engine similar to this one i recommend this video very highly it is put together very nicely and easily understandable and that describes a lot of interesting details or especially relating to turbo missionary aspects of the aircraft engine
+The first stage of a turbine does not allow the fluid to expand a whole lot because we are operating at supercritical pressure doesn't expand a lot so this is the initial expansion then we see double flow uh turbine blades countered on the same shaft here so steam enters through the middle here and then flows this way towards the right for this water
+The steam that enters here actually comes from this steel turbine which is then taken to a reheat boiler and then supply to the third stage turbine
+The turbine here is expanded almost up to the condenser pressure and once again you see entry through the middle
+The last turbo machine that we look at is the so-called pelton wheel or the water wheel
+The water wheel perhaps is the oldest known turbo missionary to mankind this has been used for almost four centuries by chinese for not for generating power but for running other things
+The pelton vehicle does not fit into the definition of a turbo machine that we gave in the beginning it was said that uh turbo machine is a rotary machine in which there is an enthalpy drop or rise now this being a turbine
+There is no change in intelligent fluid the buckets are shaped in such a way that the fluid impinges on the buckets
+The pelton wheel is a widely used turbine so we will have a detailed look at the runner how it generates power
+We will also look at design and working aspects of the pelton wheels later on when we talk about hydro turbo machines
+This is a very interesting device in contrast to all the other devices that we looked at earlier

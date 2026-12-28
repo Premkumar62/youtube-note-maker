@@ -1,146 +1,84 @@
-# Python Based YouTube Note Maker
+# YouTube Note Maker
 
-A collection of standalone Python desktop and command-line experiments for generating study notes from YouTube videos and drawing basic electrical circuits.
+A Python desktop app that fetches a YouTube video's title and transcript, splits the transcript along sentence/word boundaries, summarizes it **locally** using Hugging Face's `sshleifer/distilbart-cnn-12-6` model, and exports structured bullet-point study notes.
 
-## Included Tools
+## Features
 
-### YouTube Note Maker
+- **Flexible input** — accepts full YouTube URLs (`watch`, `youtu.be`, `shorts`, `embed`, `live`) or raw 11-character video IDs. Press `Enter` to generate notes.
+- **Responsive UI** — runs transcript fetching and ML inference on a background thread with live status updates and a progress bar so the window never freezes.
+- **Smart chunking** — splits transcripts on sentence/word boundaries instead of slicing words mid-character.
+- **Adjustable summary length** — choose **Concise**, **Balanced**, or **Detailed**.
+- **Automatic title lookup** — uses YouTube's public oEmbed endpoint with no API key required (optional `YOUTUBE_DATA_API_KEY` support for Data API v3).
+- **Resilient error handling & fallback** — clear messages for HTTP 429 rate limits, disabled captions, or missing transcripts (listing available languages), plus **Load .txt** and paste-to-summarize fallback.
+- **Easy export** — saves UTF-8 notes and transcripts automatically to `output/`, plus **Copy Notes** and **Save Notes As…** buttons.
+- **Privacy & security** — no hardcoded API keys; summarization runs locally after the first model download.
 
-The YouTube scripts fetch a video's transcript, divide it into chunks, and summarize it with the Hugging Face `sshleifer/distilbart-cnn-12-6` model.
+## Project Structure
 
-GUI versions are available in:
-
-- `Youtube notemaker.py` - accepts a full YouTube URL, fetches the video title, and includes both Generate Notes and View Transcript controls
-- `notesgui.py` - accepts a YouTube video ID and provides a dark-themed notes interface
-- `srinivas.py` - summarizes a configured YouTube video and saves its notes and transcript
-
-The generated notes and transcript are saved beside the script as `notes.txt` and `transcript.txt`.
-
-Command-line and library-style versions are available in:
-
-- `Notes1.py`
-- `Notes2.py`
-- `notes3.py`
-- `srinivas.py`
-- `notemakermaths.py`
-
-These variants expose `make_notes_from_youtube(video_id)`, summarize the transcript, print the generated notes, and may also write text output files.
-
-### Circuit Editor
-
-`NotemakerGUI.py` opens a Tkinter drawing studio for placing and dragging:
-
-- Resistors
-- Capacitors
-- Inductors
-- DC and AC voltage sources
-- Ground symbols
-- Diodes
-- Ammeters
-- Voltmeters
-- Wires
-
-It supports undo, clearing the canvas, loading an image, and exporting the canvas area to PNG or PDF.
-
-## Requirements
-
-- Windows
-- Python 3.10 or later
-- Internet access for YouTube transcripts, video metadata, and the first model download
-- A PDF/image environment supported by Tkinter, Pillow, and ReportLab
-
-Install the dependencies used across the scripts:
-
-```powershell
-py -3.10 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install transformers youtube-transcript-api requests torch pillow reportlab
+```text
+.
+├── Youtube notemaker.py         # Main GUI application (entry point)
+├── requirements.txt             # Python dependencies
+├── .gitignore                   # Excludes venv, IDE files, and runtime outputs
+├── README.md                    # Documentation
+├── sample_output/               # Example output from a real run
+│   ├── notes.txt
+│   └── transcript.txt
+└── archive/                     # Earlier iterations kept for reference
+    ├── cli_versions/
+    │   ├── Notes1.py            # Early CLI prototype (writes notes.txt)
+    │   ├── Notes2.py            # Early CLI prototype (prints to console)
+    │   └── notes3.py            # CLI prototype (writes notes + transcript)
+    └── older_gui_versions/
+        ├── notesgui.py          # Minimal early GUI
+        ├── NotemakerGUI.py      # Intermediate GUI (no title lookup)
+        └── notemakermaths.py    # Duplicate GUI variant
 ```
 
-Tkinter is normally included with the standard Windows Python installer. If `tkinter` is unavailable, install Python again with the Tcl/Tk component enabled.
+## How It Works
 
-## Running the Applications
+```text
+YouTube URL / ID
+       │
+       ▼
+extract_video_id() ──► fetch_video_title()  (oEmbed / optional Data API)
+       │
+       ▼
+fetch_transcript()  (youtube-transcript-api v1.x)
+       │
+       ▼
+split_into_chunks() (sentence / word boundary safe)
+       │
+       ▼
+summarize_chunk()   (lazy-loaded DistilBART CNN 12-6 on worker thread)
+       │
+       ▼
+format_notes_as_bullets() ──► GUI display + output/<title>_notes.txt
+```
 
-Run a YouTube GUI:
+## Setup & Usage
+
+**Requirements:** Python 3.10+, Tkinter (included with standard Windows Python), and internet access for fetching YouTube data and the first Hugging Face model download.
 
 ```powershell
+# 1. Install dependencies
+python -m pip install -r requirements.txt
+
+# 2. Run the app
 python "Youtube notemaker.py"
 ```
 
-Run a smaller GUI variant:
+### Optional: Use YouTube Data API v3 for titles
 
-```powershell
-python notesgui.py
-```
-
-Run a command-line variant:
-
-```powershell
-python Notes2.py
-```
-
-Edit the `video_id` in the `if __name__ == "__main__"` block of a command-line script, then run it.
-
-Run the circuit editor:
-
-```powershell
-python NotemakerGUI.py
-```
-
-## Configuration
-
-The scripts that fetch a video title use the YouTube Data API. The full-URL GUI contains an API key placeholder and should not be shared or committed to public repositories.
-
-For a safer setup, replace the embedded key with an environment variable:
+No API key is required, since the app falls back to YouTube's public oEmbed endpoint. To use your own YouTube Data API key:
 
 ```powershell
 $env:YOUTUBE_DATA_API_KEY = "your-api-key"
 python "Youtube notemaker.py"
 ```
 
-In the script, read it with:
-
-```python
-import os
-
-API_KEY = os.getenv("YOUTUBE_DATA_API_KEY")
-```
-
-> The repository's current scripts contain embedded YouTube API credentials and should be rotated before publishing this project.
-
-## Project Structure
-
-```text
-.
-|-- Youtube notemaker.py  Full-URL GUI note maker
-|-- notesgui.py            Video-ID GUI note maker
-|-- NotemakerGUI.py        Tkinter circuit drawing editor
-|-- srinivas.py            CLI summarizer with text-file output
-|-- Notes1.py              Basic CLI summarizer
-|-- Notes2.py              CLI summarizer with text-file output
-|-- notes3.py              CLI summarizer variant
-|-- notemakermaths.py      CLI summarizer variant
-|-- notes.txt              Example generated notes
-|-- transcript.txt         Example generated transcript
-|-- .venv/                 Local virtual environment
-`-- README.md
-```
-
-## Notes and Limitations
-
-- Summaries depend on the quality of the video's transcript.
-- Videos without captions or transcripts cannot be summarized.
-- Hugging Face may download model files the first time a summarizer starts.
-- Chunk-based summaries are concatenated rather than summarized again into one final document.
-- The transcript API and Hugging Face APIs may change over time.
-- The circuit editor uses `ImageGrab`, so PNG/PDF export is intended primarily for Windows.
-- `NotemakerGUI.py` currently defines `_init_` instead of `__init__`; rename this method before first-time use of the circuit editor.
-- Several scripts are independent experiments and may differ slightly in features.
-
 ## Troubleshooting
 
-- **Model download fails:** confirm internet access and that the Hugging Face package can reach the model registry.
-- **Transcript unavailable:** try another video or check that English or another supported transcript is enabled.
-- **YouTube title lookup fails:** verify that `YOUTUBE_DATA_API_KEY` is valid and has YouTube Data API access enabled.
-- **Tkinter window does not open:** confirm Python's Tcl/Tk support and run the script from an activated virtual environment.
+- **HTTP 429 / Rate limited:** YouTube temporarily throttles automated transcript requests on some IPs or VPNs. Wait a few minutes, disconnect any VPN, or open the video's transcript in your browser and use **Load .txt** / paste + **Summarize Transcript**.
+- **First run is slow:** Hugging Face downloads `sshleifer/distilbart-cnn-12-6` (~1.2 GB) once and caches it locally for future runs.
+- **No English transcript:** Check the error message for available language codes or paste a transcript manually.
